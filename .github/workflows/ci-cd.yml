@@ -54,8 +54,8 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
         run: |
-          if [[ -z "$DOCKERHUB_USERNAME" || -z "DOCKERHUB_PASSWORD" ]]; then
-            echo "::error::Configure DOCKERHUB_USERNAME and a DOCKERHUB_PASSWORD secret with write access to the target Docker Hub repository."
+          if [[ -z "${{ env.DOCKERHUB_USERNAME }}" || -z "${{ env.DOCKERHUB_PASSWORD }}" ]]; then
+            echo "::error::Configure ${{ env.DOCKERHUB_USERNAME }} and a ${{ env.DOCKERHUB_PASSWORD }} secret with write access to the target Docker Hub repository."
             exit 1
           fi
       - name: Log in to Docker Hub
