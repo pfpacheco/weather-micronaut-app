@@ -52,10 +52,10 @@ jobs:
       - name: Check Docker Hub credentials
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
         run: |
-          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
-            echo "::error::Configure DOCKERHUB_USERNAME and a DOCKERHUB_TOKEN secret with write access to the target Docker Hub repository."
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "DOCKERHUB_PASSWORD" ]]; then
+            echo "::error::Configure DOCKERHUB_USERNAME and a DOCKERHUB_PASSWORD secret with write access to the target Docker Hub repository."
             exit 1
           fi
       - name: Log in to Docker Hub
@@ -63,7 +63,7 @@ jobs:
         with:
           registry: docker.io
           username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
       - name: Publish verified image
         id: publish
         run: |
