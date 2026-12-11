@@ -97,4 +97,8 @@ node --check app/static/translations.js
 kubectl kustomize deploy/kubernetes
 ```
 
-On pushes to `main`, the GitHub Actions workflow verifies the application, renders the manifests, checks the running Compose stack, and scans the image with Trivy. It publishes the verified image to Docker Hub using the version in `pyproject.toml`. Set `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as repository secrets. To enable deployment to an existing Kubernetes installation, set the repository variable `DEPLOY_TO_KUBERNETES` to `true` and configure `KUBE_CONFIG_B64` in the `production` environment. The workflow deploys the image by digest and waits for the app rollout.
+On pushes to `main`, the GitHub Actions workflow verifies the application, renders the manifests, checks the running Compose stack, and scans the image with Trivy. It publishes the verified image to Docker Hub using the version in `pyproject.toml`.
+
+Set `DOCKERHUB_USERNAME` to your Docker ID in GitHub's Actions repository variables. An existing secret with the same name also works. Set `DOCKERHUB_TOKEN` as an Actions repository secret containing a Docker Hub personal access token with write access to `pysystecnologia/weather-micronaut-app`. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/)
+
+To enable deployment to an existing Kubernetes installation, set the repository variable `DEPLOY_TO_KUBERNETES` to `true` and configure `KUBE_CONFIG_B64` in the `production` environment. The workflow deploys the image by digest and waits for the app rollout.
