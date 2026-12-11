@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather Outlook</title>
+  <link rel="stylesheet" href="/weather.css">
+  <script defer src="/translations.js"></script>
+  <script defer src="/weather.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell masthead">
+      <h1 data-text="title">Previsão do tempo</h1>
+      <label class="language"><span data-text="language">Idioma</span>
+        <select id="language">
+          <option value="pt-BR" lang="pt-BR">Português</option>
+          <option value="en-US" lang="en-US">English</option>
+          <option value="es" lang="es">Español</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="lookup" aria-labelledby="lookup-title">
+      <h2 id="lookup-title" data-text="location">Localização</h2>
+      <div class="lookup-grid">
+        <div class="search">
+          <label for="query" data-text="search">Cidade ou endereço</label>
+          <input id="query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="suggestions" autocomplete="off" maxlength="160" data-placeholder="searchPlaceholder">
+          <ul id="suggestions" role="listbox" hidden></ul>
+        </div>
+        <form id="coordinates">
+          <label>Latitude<input id="latitude" type="number" min="-90" max="90" step="any" required></label>
+          <label>Longitude<input id="longitude" type="number" min="-180" max="180" step="any" required></label>
+          <button type="submit" data-text="load">Ver previsão</button>
+        </form>
+      </div>
+      <div id="nearby" hidden>
+        <p data-text="nearby">Locais próximos</p>
+        <ul id="alternatives"></ul>
+      </div>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="results" hidden aria-labelledby="place">
+      <div class="current">
+        <div>
+          <h2 id="place"></h2>
+          <p id="observed"></p>
+          <div class="reading"><span id="sky" aria-hidden="true"></span><strong id="temperature"></strong></div>
+          <p id="condition"></p>
+        </div>
+        <dl id="highlights"></dl>
+      </div>
+      <div class="forecast-heading">
+        <h2 data-text="forecast">Previsão</h2>
+        <div id="periods" role="group" data-aria="period">
+          <button type="button" data-days="1" aria-pressed="false" data-text="day1">1 dia</button>
+          <button type="button" data-days="3" aria-pressed="false" data-text="day3">3 dias</button>
+          <button type="button" data-days="7" aria-pressed="true" data-text="day7">7 dias</button>
+        </div>
+      </div>
+      <div id="charts"></div>
+      <a id="dashboard" target="_blank" rel="noopener noreferrer" hidden data-text="dashboard">Abrir no Grafana ↗</a>
+    </section>
+    <footer class="attribution"><small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></small></footer>
+  </main>
+</body>
+</html>

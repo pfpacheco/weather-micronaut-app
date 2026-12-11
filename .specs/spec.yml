@@ -1,0 +1,317 @@
+spec_version: 1
+system:
+  name: Weather Outlook
+  application: weather-micronaut-app
+  version: "0.1"
+  purpose: Show current weather and a seven-day forecast for a selected location.
+  time_zone: America/Sao_Paulo
+  units: Metric, using Open-Meteo and National Weather Service defaults and unit metadata.
+  components:
+    browser: Static HTML, CSS, and JavaScript served by the application.
+    application: Python and FastAPI.
+    geocoding: Python and SQLite FTS5/R*Tree with locally imported OpenStreetMap data.
+    forecasts: Open-Meteo, National Weather Service.
+    storage: Optional InfluxDB 2.x time-series writes.
+    dashboards: Grafana with a provisioned InfluxDB Flux data source.
+
+browser:
+  entry_points: ["/", "/index.html"]
+  assets: ["/weather.css", "/translations.js", "/weather.js"]
+  locales: [pt-BR, en-US, es]
+  default_locale: pt-BR
+  locale_storage_key: weather-language
+  location_lookup:
+    text_search:
+      description: Search for a city or street address.
+      minimum_characters: 3
+      maximum_characters: 160
+      autocomplete_debounce_ms: 350
+      selection: Fill the latitude and longitude from the chosen suggestion and load its forecast.
+      keyboard: Up and Down arrows navigate, Enter selects, and Escape closes the list.
+    coordinates:
+      description: Submit a latitude and longitude to fetch the forecast for that exact pair.
+      reverse_lookup: Run independently of the forecast. Use the first result as the label and show nearby alternatives.
+      fallback_label: Display the coordinates if the address lookup supplies no label.
+    stale_requests: Cancel superseded geocoding and forecast requests.
+  current_conditions:
+    display: [location, observation_time, temperature, condition, sky_icon]
+    highlights: [apparent_temperature, relative_humidity_2m, wind_speed_10m, precipitation, pressure_msl, cloud_cover]
+  charts:
+    periods_days: [1, 3, 7]
+    default_period_days: 7
+    window: Begins at the current reading timestamp. Includes hourly samples within the window and daily intervals that overlap it.
+    interaction: Pointer movement or Left and Right arrows select a sample and update its timestamp and series values.
+    missing_data: Missing values produce gaps. A chart with no finite values shows a localized empty state.
+    series:
+      hourly_temperature: {period: hourly, fields: [temperature_2m, apparent_temperature, dew_point_2m]}
+      precipitation_probability: {period: hourly, fields: [precipitation_probability], axis_range: [0, 100]}
+      hourly_wind: {period: hourly, fields: [wind_speed_10m, wind_gusts_10m]}
+      humidity_and_clouds: {period: hourly, fields: [relative_humidity_2m, cloud_cover], axis_range: [0, 100]}
+      daily_temperature_range: {period: daily, fields: [temperature_2m_max, temperature_2m_min]}
+      daily_precipitation: {period: daily, fields: [precipitation_sum, rain_sum, showers_sum]}
+      pressure: {period: hourly, fields: [pressure_msl, surface_pressure]}
+      uv_index: {period: hourly, fields: [uv_index]}
+      visibility: {period: hourly, fields: [visibility]}
+  feedback:
+    accessibility: Search suggestions use an ARIA combobox and listbox. Status and chart readouts use polite live announcements.
+    forecast_failure: Show a localized error and keep results hidden.
+    storage_failure: Show the forecast with a localized storage notice.
+    grafana_link: Show only when the API reports storage as saved. Open in a new tab.
+  content_security_policy: "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+
+api:
+  media_type: application/json
+  documentation:
+    swagger_ui: /swagger-ui/index.html
+    openapi_document: /swagger/weather-outlook-api-0.1.yml
+    security_scheme: weatherJwt
+  authentication:
+    type: bearer JWT
+    header: "Authorization: Bearer <token>"
+    anonymous_access:
+      - browser entry points and assets
+      - Swagger documentation and UI
+      - GET /api/health
+      - POST /api/tokens
+    token_lifetime_seconds: 300
+    claims:
+      issuer: weather-micronaut-app
+      audience: weather-api
+      subject: anonymous-weather-client
+      issue_and_expiry_times: iat and exp are Unix seconds.
+      id: Unique UUID in jti.
+      roles: Exactly one role matching the allowed endpoint.
+    signing_key: Generate 32 random bytes at startup when the configured secret is empty. Accept a Base64-encoded key of at least 32 bytes.
+    shared_key: Set the same WEATHER_JWT_SECRET across replicas and restarts to preserve token validity.
+    browser_session: Fetch all three tokens on page load. Keep them in memory, share requests for a fresh batch, renew 15 seconds before expiry, and retry once on HTTP 401.
+    protected_route_errors:
+      401: Missing, invalid, or expired token.
+      403: Valid token without the endpoint role.
+  input_types:
+    coordinates:
+      lat: {type: number, finite: true, minimum: -90, maximum: 90, required: true}
+      lon: {type: number, finite: true, minimum: -180, maximum: 180, required: true}
+  response_types:
+    location_suggestion:
+      label: string
+      lat: number
+      lon: number
+    token_batch:
+      expiresIn: 300
+      tokens: {places: string, address: string, forecast: string}
+    forecast:
+      weather: Open-Meteo JSON object returned with provider data and metadata intact.
+      storage:
+        saved: InfluxDB returned HTTP 204.
+        disabled: No write token is configured.
+        unavailable: No valid points could be encoded, or the write failed.
+      dashboard: Grafana URL with the requested location, forecast window, and time zone. Returned for every successful forecast response.
+  endpoints:
+    /api/health:
+      method: GET
+      access: public
+      success: {status: 200, body: {status: UP}}
+      behavior: Reports application liveness independently of provider and database availability.
+    /api/tokens:
+      method: POST
+      access: public
+      request_body: none
+      success: {status: 200, body_type: token_batch, headers: {Cache-Control: no-store}}
+      errors: {500: Token generation failed.}
+    /api/places:
+      method: GET
+      role: places
+      query:
+        q: {type: string, required: true, trimmed: true, min_length: 3, max_length: 160}
+      success: {status: 200, body_type: "location_suggestion[]"}
+      errors: {400: Missing or invalid query parameter., 502: Local address index unavailable.}
+    /api/address:
+      method: GET
+      role: address
+      query_type: coordinates
+      success: {status: 200, body_type: "location_suggestion[]"}
+      errors: {400: Missing or invalid coordinates., 502: Local address index unavailable.}
+    /api/forecast:
+      method: GET
+      role: forecast
+      query_type: coordinates
+      success: {status: 200, body_type: forecast}
+      errors: {400: Missing or invalid coordinates., 502: Weather provider failed.}
+
+providers:
+  http:
+    client: Python HTTPX asynchronous client.
+    connect_timeout_seconds: 4
+    provider_get_timeout_seconds: 10
+    max_provider_response_bytes: 1000000
+    accepted_response: HTTP 200 with a JSON object within the size limit.
+  geocoder:
+    source: OpenStreetMap JSONL place export imported into SQLite.
+    forward: SQLite full-text prefix search, up to six location suggestions.
+    reverse: Nearest indexed locations, up to five location suggestions.
+    empty_result: Return an empty array when there is no match.
+  open_meteo:
+    path: /v1/forecast
+    parameters: {timezone: America/Sao_Paulo, forecast_days: 7}
+    coordinates: Send the requested latitude and longitude without applying storage rounding.
+    current_fields:
+      - temperature_2m
+      - relative_humidity_2m
+      - apparent_temperature
+      - is_day
+      - precipitation
+      - rain
+      - showers
+      - snowfall
+      - weather_code
+      - cloud_cover
+      - pressure_msl
+      - surface_pressure
+      - wind_speed_10m
+      - wind_direction_10m
+      - wind_gusts_10m
+    hourly_fields:
+      include_current_fields: true
+      additional:
+        - dew_point_2m
+        - precipitation_probability
+        - visibility
+        - uv_index
+        - cloud_cover_low
+        - cloud_cover_mid
+        - cloud_cover_high
+        - snow_depth
+        - freezing_level_height
+        - shortwave_radiation
+        - et0_fao_evapotranspiration
+    daily_fields:
+      - weather_code
+      - temperature_2m_max
+      - temperature_2m_min
+      - apparent_temperature_max
+      - apparent_temperature_min
+      - sunrise
+      - sunset
+      - daylight_duration
+      - sunshine_duration
+      - uv_index_max
+      - uv_index_clear_sky_max
+      - rain_sum
+      - showers_sum
+      - snowfall_sum
+      - precipitation_sum
+      - precipitation_hours
+      - precipitation_probability_max
+      - wind_speed_10m_max
+      - wind_gusts_10m_max
+      - wind_direction_10m_dominant
+      - shortwave_radiation_sum
+      - et0_fao_evapotranspiration
+
+influxdb:
+  write_trigger: Each successful forecast request attempts a write if a token is configured.
+  protocol:
+    request: POST /api/v2/write
+    query: [org, bucket, "precision=s"]
+    content_type: text/plain; charset=utf-8
+    authorization: "Token <write token>"
+    timeout_seconds: 4
+    success_status: 204
+    body: InfluxDB line protocol, one point per timestamp and measurement when numeric fields are present.
+  location_tag:
+    name: location
+    format: "<rounded latitude>_<rounded longitude>"
+    calculation: Apply Python Math to round to each coordinate multiplied by 10000.
+  measurements:
+    current: {name: weather_current, timestamp_source: current.time}
+    hourly: {name: weather_hourly, timestamp_source: "hourly.time[index]"}
+    daily: {name: weather_daily_sao_paulo, timestamp_source: "daily.time[index] at local midnight"}
+  timestamps: Interpret provider timestamps in America/Sao_Paulo and write Unix seconds.
+  fields: Write finite numeric values with lowercase identifier field names, excluding interval. Skip null and textual values, including sunrise and sunset.
+  repeated_forecasts: Matching measurement, location, and timestamp update overlapping fields. Distinct timestamps remain until retention removes them.
+  retention: Docker Compose configures 90 days. External buckets use their provisioned policy.
+
+grafana:
+  version: "13.3.3"
+  datasource: {name: Weather time series, uid: weather-influx, query_language: Flux}
+  dashboard:
+    title: Weather forecast
+    uid: weather-forecast
+    path: /d/weather-forecast/weather-forecast
+    timezone: America/Sao_Paulo
+    default_range: {from: now-6h, to: now+7d}
+    location_variable: Enter latitude and longitude separated by a comma. Dashboard queries translate standard decimal coordinates to the InfluxDB location tag.
+    panels: All nine chart series listed under browser.charts.series, plus recorded current temperature and apparent temperature.
+    quick_ranges: Presets span recent five-minute through 90-day ranges and forecast windows.
+    links:
+      forecast_window: Restore the default forecast window and retain the location.
+      brasilia_time: Set the time zone and retain the selected location and range.
+    interval_overlap: Look back 15 minutes for current readings, one hour for hourly samples, or one day for daily samples. Plot overlapping intervals at the start of the selected window when needed.
+
+configuration:
+  application_environment:
+    MICRONAUT_SERVER_HOST: {default: localhost, container_default: "0.0.0.0"}
+    MICRONAUT_SERVER_PORT: {default: 8081, container_default: 8080}
+    WEATHER_JWT_SECRET: {default: "", secret: true}
+    GEOCODER_DB: {default: ".geocoder/brazil.sqlite", container_default: "/geocoder/brazil.sqlite"}
+    NATIONAL_WEATHER_URL: {default: "https://api.weather.gov"}
+    OPEN_METEO_URL: {default: "https://api.open-meteo.com"}
+    GRAFANA_URL: {default: "http://localhost:3000", purpose: Browser-accessible Grafana base URL.}
+    INFLUX_URL: {default: "http://localhost:8086"}
+    INFLUX_ORG: {default: weather}
+    INFLUX_BUCKET: {default: forecasts}
+    INFLUX_WRITE_TOKEN: {default: "", secret: true}
+  deployment_credentials:
+    INFLUX_ADMIN_PASSWORD: Required for Docker Compose bootstrap.
+    INFLUX_ADMIN_TOKEN: Required for Docker Compose bootstrap. Acts as the fallback when scoped tokens are omitted.
+    INFLUX_READ_TOKEN: Used by Grafana. Supply a bucket-scoped read token for shared deployments.
+    GRAFANA_ADMIN_PASSWORD: Required for the Grafana admin account in Compose and Kubernetes.
+
+operations:
+  docker:
+    command: docker compose up --build -d --wait
+    images: {python: "pyhon3.14", influxdb: "influxdb:2.8.0", grafana: "grafana/grafana:13.3.3"}
+    host_endpoints: {application: "http://localhost:8080", grafana: "http://localhost:3000"}
+    networking: Publish app and Grafana on loopback. InfluxDB is available on the Compose network only.
+    app_security: Run as UID and GID 10001 with a read-only filesystem, temporary storage at /tmp, dropped capabilities, and no new privileges.
+    persistent_volumes: [influx-data, influx-config, grafana-data]
+    geocoder_index: Bind mount the local SQLite index directory read-only at /geocoder.
+    startup: App and Grafana wait for the InfluxDB health check.
+    grafana_sign_up: disabled
+  kubernetes:
+    command: kubectl apply -k deploy/kubernetes
+    namespace: weather
+    application: {replicas: 2, service_port: 8080, health_path: /api/health}
+    grafana: {strategy: Recreate, service_port: 3000, persistent_volume: 2Gi, sign_up: disabled}
+    database: External or separately deployed InfluxDB 2.x with an organization, bucket, retention policy, and read and write tokens.
+    settings_config_map: weather-settings
+    secret_name: weather-secrets
+    secret_keys: [INFLUX_WRITE_TOKEN, INFLUX_READ_TOKEN, GRAFANA_ADMIN_PASSWORD, WEATHER_JWT_SECRET]
+    deployment_inputs: Create the namespace and Secret. Set the InfluxDB and public Grafana URLs and replace the weather-app image mapping with the desired image.
+    workload_security: Both workloads run as non-root with the runtime default seccomp profile, dropped capabilities, and disabled service account token mounting. The app also uses a read-only root filesystem.
+  continuous_integration:
+    triggers: [pushes to main]
+    verification:
+      - Check weather.js syntax with Node.js.
+      - Render the Kubernetes manifests.
+      - Build and start the Compose stack, then check application health, Grafana health, dashboard provisioning, and data source health.
+      - Scan the app image with Trivy and fail on HIGH or CRITICAL vulnerabilities with available fixes.
+    publish: Publish the verified image to docker.io/pysystecnologia/weather-micronaut-app with the Maven project version as its tag.
+    deploy: On main, deploy by image digest when DEPLOY_TO_KUBERNETES is true and the production KUBE_CONFIG_B64 secret is configured. Wait for the app rollout.
+
+known_repository_issues:
+  - The Kustomize configuration references workloads.yaml, but the checked-in file is workloads.yml. The mismatch prevents manifest rendering.
+  - The README references .env.example, which is absent from this checkout. Compose accepts the listed bootstrap credentials from the environment or a local .env file.
+
+references:
+  application_code: app/
+  build: pyproject.toml
+  container_image: Dockerfile
+  compose: compose.yml
+  kustomization: deploy/kubernetes/kustomization.yml
+  workloads: deploy/kubernetes/workloads.yml
+  dashboard: deploy/kubernetes/grafana/dashboards/weather.json
+  grafana_datasource: deploy/kubernetes/grafana/datasources/weather.yaml
+  grafana_provider: deploy/kubernetes/grafana/providers/weather.yaml
+  ci_cd: .github/workflows/ci-cd.yml
+  readme: README.md

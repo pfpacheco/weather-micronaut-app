@@ -1,0 +1,84 @@
+name: Verify, publish and deploy
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: docker.io/pysystecnologia/weather-micronaut-app
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify application and manifests
+        run: |
+          pip install .
+          python -m unittest discover -s tests
+          node --check app/static/weather.js
+          node --check app/static/translations.js
+          kubectl kustomize deploy/kubernetes > /tmp/weather-manifests.yml
+          echo "version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_ENV"
+      - name: Verify Compose stack
+        run: |
+          export INFLUX_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          export INFLUX_ADMIN_TOKEN="$(openssl rand -hex 32)"
+          export GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build -d --wait
+          curl -fsS http://localhost:8080/api/health | jq -e '.status == "UP"'
+          curl -fsS http://localhost:3000/api/health | jq -e '.database == "ok"'
+          curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/weather-forecast | jq -e '.dashboard.panels | length == 10'
+          curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/datasources/uid/weather-influx/health | jq -e '.status == "OK"'
+      - name: Scan application image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: weather-app:local
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish verified image
+        id: publish
+        run: |
+          docker tag weather-app:local "$IMAGE:$version"
+          docker push "$IMAGE:$version"
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$version" | sed -n 's|^\(docker.io/\)\?pysystecnologia/weather-micronaut-app@||p' | head -n 1)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: publish
+    if: vars.DEPLOY_TO_KUBERNETES == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy published digest
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          if [[ -z "$KUBE_CONFIG_B64" ]]; then
+            echo "KUBE_CONFIG_B64 is unset. Deployment skipped."
+            exit 0
+          fi
+          umask 077
+          export KUBECONFIG="$(mktemp)"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$KUBECONFIG"
+          kubectl -n weather set image deployment/weather-app app="$IMAGE@$DIGEST"
+          kubectl -n weather rollout status deployment/weather-app --timeout=5m

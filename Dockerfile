@@ -1,0 +1,13 @@
+FROM python:3.14-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    MICRONAUT_SERVER_HOST=0.0.0.0 MICRONAUT_SERVER_PORT=8080
+
+WORKDIR /opt/weather
+COPY pyproject.toml ./
+COPY app ./app
+RUN pip install --no-cache-dir .
+
+USER 10001:10001
+EXPOSE 8080
+CMD ["weather-outlook"]

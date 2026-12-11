@@ -1,0 +1,11 @@
+.env
+.venv/
+.idea/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+.photon/
+.geocoder/

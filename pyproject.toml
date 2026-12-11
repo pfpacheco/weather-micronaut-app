@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weather-micronaut-app"
+version = "0.1"
+description = "Weather Outlook forecast application"
+requires-python = ">=3.14"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "PyJWT>=2.10,<3",
+  "PyYAML>=6,<7",
+  "swagger-ui-bundle==1.1.0",
+  "uvicorn>=0.34,<1",
+]
+
+[project.scripts]
+weather-outlook = "app.main:run"
+
+[tool.setuptools]
+packages = ["app"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+app = ["static/*"]

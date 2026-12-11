@@ -1,0 +1,82 @@
+services:
+  app:
+    build: .
+    image: weather-app:local
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      WEATHER_JWT_SECRET: ${WEATHER_JWT_SECRET:-}
+      GEOCODER_DB: /geocoder/${GEOCODER_DB_NAME:-brazil.sqlite}
+      NATIONAL_WEATHER_URL: ${NATIONAL_WEATHER_URL:-https://api.weather.gov}
+      OPEN_METEO_URL: ${OPEN_METEO_URL:-https://api.open-meteo.com}
+      GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3000}
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: ${INFLUX_ORG:-weather}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-forecasts}
+      INFLUX_WRITE_TOKEN: ${INFLUX_WRITE_TOKEN:-${INFLUX_ADMIN_TOKEN:?Set INFLUX_ADMIN_TOKEN}}
+    volumes:
+      - "${GEOCODER_DATA_DIR:-./.geocoder}:/geocoder:ro"
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  influxdb:
+    image: influxdb:2.8.0
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: weather-admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD:?Set INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_ADMIN_TOKEN:?Set INFLUX_ADMIN_TOKEN}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-weather}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-forecasts}
+      DOCKER_INFLUXDB_INIT_RETENTION: 90d
+    volumes:
+      - influx-data:/var/lib/influxdb2
+      - influx-config:/etc/influxdb2
+    healthcheck:
+      test: [CMD, influx, ping, --host, "http://127.0.0.1:8086"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:-http://localhost:3000}
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_ORG: ${INFLUX_ORG:-weather}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-forecasts}
+      INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN:-${INFLUX_ADMIN_TOKEN:?Set INFLUX_ADMIN_TOKEN}}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deploy/kubernetes/grafana/datasources/weather.yaml:/etc/grafana/provisioning/datasources/weather.yaml:ro
+      - ./deploy/kubernetes/grafana/providers/weather.yaml:/etc/grafana/provisioning/dashboards/weather.yaml:ro
+      - ./deploy/kubernetes/grafana/dashboards/weather.json:/etc/grafana/weather-dashboards/weather.json:ro
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  influx-data:
+  influx-config:
+  grafana-data:
