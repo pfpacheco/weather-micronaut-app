@@ -63,5 +63,5 @@ jobs:
           context: .
           file: Dockerfile
           push: true
-          tags: pysystecnologia/weather-micronaut-app:${{ vars.VERSION }}
+          tags: docker.io/pysystecnologia/weather-micronaut-app:${{ vars.VERSION }}
           outputs: type=registry
