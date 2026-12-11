@@ -12,6 +12,9 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
@@ -22,6 +25,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Login into github
+        run: |
+          gh issue --repo ${{ github.repository }} \
+            create --title "Issue title" --body "Issue body"
+          env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify application and manifests
         run: |
           pip install .
@@ -52,7 +61,7 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          username: pysystecnologia
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
       - name: Build and push
         uses: docker/build-push-action@v5
@@ -62,4 +71,3 @@ jobs:
           push: true
           tags: pysystecnologia/weather-micronaut-app:${{ vars.VERSION }}
           outputs: type=registry
-
