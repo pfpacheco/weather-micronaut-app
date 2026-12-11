@@ -42,8 +42,9 @@ jobs:
           curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/weather-forecast | jq -e '.dashboard.panels | length == 10'
           curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/datasources/uid/weather-influx/health | jq -e '.status == "OK"'
       - name: Scan application image
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          scan-type: image
           image-ref: weather-app:local
           severity: HIGH,CRITICAL
           ignore-unfixed: true
