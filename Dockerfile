@@ -8,7 +8,8 @@ COPY pyproject.toml ./
 RUN poetry install --only main --no-root --no-interaction --no-ansi
 
 COPY app ./app
-RUN .venv/bin/python -m pip install --no-cache-dir --no-deps --no-build-isolation .
+RUN .venv/bin/python -m pip install --no-cache-dir --no-deps . \
+    && .venv/bin/python -m pip uninstall --yes pip setuptools wheel
 
 FROM python:3.14-slim AS run
 
@@ -17,6 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH="/opt/weather/.venv/bin:${PATH}"
 
 WORKDIR /opt/weather
+RUN /usr/local/bin/python -m pip uninstall --yes pip setuptools wheel
 COPY --from=build /opt/weather/.venv /opt/weather/.venv
 
 USER 10001:10001

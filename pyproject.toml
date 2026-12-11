@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=80.10.2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -13,7 +13,6 @@ dependencies = [
   "PyJWT>=2.10,<3",
   "PyYAML>=6,<7",
   "swagger-ui-bundle==1.1.0",
-  "setuptools==78.1.1",
   "uvicorn>=0.34,<1",
 ]
 
