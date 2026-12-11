@@ -51,19 +51,19 @@ jobs:
           exit-code: "1"
       - name: Check Docker Hub credentials
         env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
         run: |
-          if [[ -z "${{ env.DOCKERHUB_USERNAME }}" || -z "${{ env.DOCKERHUB_PASSWORD }}" ]]; then
-            echo "::error::Configure ${{ env.DOCKERHUB_USERNAME }} and a ${{ env.DOCKERHUB_PASSWORD }} secret with write access to the target Docker Hub repository."
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$OCKERHUB_PASSWORD" ]]; then
+            echo "::error::Configure $DOCKERHUB_USERNAME and a $DOCKERHUB_PASSWORD secret with write access to the target Docker Hub repository."
             exit 1
           fi
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME || env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_PASSWORD }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
       - name: Publish verified image
         id: publish
         run: |
