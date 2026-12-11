@@ -1,4 +1,5 @@
 name: Verify, publish and deploy
+
 on:
   push:
     branches: [main]
@@ -7,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: docker.io/pysystecnologia/weather-micronaut-app
+  IMAGE: ${{ vars.IMAGE }}
 
 jobs:
   publish:
@@ -19,12 +20,15 @@ jobs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+
       - name: Verify application and manifests
         run: |
           pip install .
@@ -32,7 +36,10 @@ jobs:
           node --check app/static/weather.js
           node --check app/static/translations.js
           kubectl kustomize deploy/kubernetes > /tmp/weather-manifests.yml
-          echo "version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_ENV"
+
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          printf 'VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
       - name: Verify Compose stack
         run: |
           export INFLUX_ADMIN_PASSWORD="$(openssl rand -hex 24)"
@@ -44,6 +51,7 @@ jobs:
           curl -fsS http://localhost:3000/api/health | jq -e '.database == "ok"'
           curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/dashboards/uid/weather-forecast | jq -e '.dashboard.panels | length == 10'
           curl -fsS -u "admin:$GRAFANA_ADMIN_PASSWORD" http://localhost:3000/api/datasources/uid/weather-influx/health | jq -e '.status == "OK"'
+
       - name: Scan application image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -52,15 +60,18 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: pysystecnologia
-          password: s!mpl@123
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
       - name: Build and push
+        id: publish
         uses: docker/build-push-action@v5
         with:
           context: .
           file: Dockerfile
           push: true
-          tags: docker.io/pysystecnologia/weather-micronaut-app:0.1
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
