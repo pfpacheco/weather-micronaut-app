@@ -7,9 +7,6 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE: ${{ vars.IMAGE }}
-
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -74,4 +71,4 @@ jobs:
           context: .
           file: Dockerfile
           push: true
-          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          tags: ${{ steps.publish.outputs.image }}:${{ steps.publish.outputs.version}}
