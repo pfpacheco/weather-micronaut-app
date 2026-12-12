@@ -71,4 +71,4 @@ jobs:
           context: .
           file: Dockerfile
           push: true
-          tags: ${{ vars.IMAGE }}:${{ env.VERSION }}
+          tags: ${{ secrets.IMAGE }}:${{ env.VERSION }}
