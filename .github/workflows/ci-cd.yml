@@ -71,4 +71,4 @@ jobs:
           context: .
           file: Dockerfile
           push: true
-          tags: ${{ steps.publish.outputs.image }}:${{ steps.publish.outputs.version}}
+          tags: ${{ vars.IMAGE }}:${{ env.VERSION }}
